@@ -5,7 +5,7 @@ project "MABRender"
    targetdir "bin/%{cfg.buildcfg}"
    staticruntime "off"
 
-   files { "src/**.h", "src/**.cpp" }
+   files { "*.h", "*.cpp", "src/**.h", "src/**.cpp" }
 
    includedirs
    {

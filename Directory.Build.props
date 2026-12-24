@@ -1,0 +1,7 @@
+<Project>
+  <!-- VULKAN_SDK normally comes from the environment. If this process started before the
+       SDK was installed (or updated), read the current machine-wide value instead. -->
+  <PropertyGroup Condition="'$(VULKAN_SDK)' == '' Or !Exists('$(VULKAN_SDK)\Include\vulkan\vulkan.h')">
+    <VULKAN_SDK>$(Registry:HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Control\Session Manager\Environment@VULKAN_SDK)</VULKAN_SDK>
+  </PropertyGroup>
+</Project>

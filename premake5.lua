@@ -1,4 +1,6 @@
 -- premake5.lua
+include "scripts/vs2026.lua"
+
 workspace "MABRender"
    architecture "x64"
    configurations { "Debug", "Release", "Dist" }

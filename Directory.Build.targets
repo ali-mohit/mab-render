@@ -1,0 +1,6 @@
+<Project>
+  <Target Name="CheckVulkanSdk" BeforeTargets="PrepareForBuild">
+    <Error Condition="'$(VULKAN_SDK)' == '' Or !Exists('$(VULKAN_SDK)\Include\vulkan\vulkan.h')"
+           Text="Vulkan SDK not found (VULKAN_SDK='$(VULKAN_SDK)'). Install it with: winget install --id KhronosGroup.VulkanSDK" />
+  </Target>
+</Project>

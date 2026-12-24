@@ -1,111 +1,43 @@
 #include "Camera.h"
 
 #include <glm/gtc/matrix_transform.hpp>
-#include <glm/gtc/quaternion.hpp>
-#include <glm/gtx/quaternion.hpp>
-#include "glm/glm.hpp"
 
-#include "Walnut/Input/Input.h"
-
-using namespace Walnut;
+static constexpr glm::vec3 s_UpDirection(0.0f, 1.0f, 0.0f);
 
 Camera::Camera(float verticalFOV, float nearClip, float farClip)
 	: m_VerticalFOV(verticalFOV), m_NearClip(nearClip), m_FarClip(farClip)
 {
-	m_ForwardDirection = glm::vec3(0, 0, -1);
-	m_Position = glm::vec3(0, 0, 6);
-}
-
-bool Camera::OnUpdate(float ts)
-{
-	glm::vec2 mousePos = Input::GetMousePosition();
-	glm::vec2 delta = (mousePos - m_LastMousePosition) * 0.002f;
-	m_LastMousePosition = mousePos;
-
-	if (!Input::IsMouseButtonDown(MouseButton::Right))
-	{
-		Input::SetCursorMode(CursorMode::Normal);
-		return false;
-	}
-
-	Input::SetCursorMode(CursorMode::Locked);
-
-	bool moved = false;
-
-	constexpr glm::vec3 upDirection(0.0f, 1.0f, 0.0f);
-	glm::vec3 rightDirection = glm::cross(m_ForwardDirection, upDirection);
-
-	float speed = 5.0f;
-
-	// Movement
-	if (Input::IsKeyDown(KeyCode::W))
-	{
-		m_Position += m_ForwardDirection * speed * ts;
-		moved = true;
-	}
-	else if (Input::IsKeyDown(KeyCode::S))
-	{
-		m_Position -= m_ForwardDirection * speed * ts;
-		moved = true;
-	}
-	if (Input::IsKeyDown(KeyCode::A))
-	{
-		m_Position -= rightDirection * speed * ts;
-		moved = true;
-	}
-	else if (Input::IsKeyDown(KeyCode::D))
-	{
-		m_Position += rightDirection * speed * ts;
-		moved = true;
-	}
-	if (Input::IsKeyDown(KeyCode::Q))
-	{
-		m_Position -= upDirection * speed * ts;
-		moved = true;
-	}
-	else if (Input::IsKeyDown(KeyCode::E))
-	{
-		m_Position += upDirection * speed * ts;
-		moved = true;
-	}
-
-	// Rotation
-	if (delta.x != 0.0f || delta.y != 0.0f)
-	{
-		float pitchDelta = delta.y * GetRotationSpeed();
-		float yawDelta = delta.x * GetRotationSpeed();
-
-		glm::quat q = glm::normalize(glm::cross(glm::angleAxis(-pitchDelta, rightDirection),
-			glm::angleAxis(-yawDelta, glm::vec3(0.f, 1.0f, 0.0f))));
-		m_ForwardDirection = glm::rotate(q, m_ForwardDirection);
-
-		moved = true;
-	}
-
-	if (moved)
-	{
-		RecalculateView();
-		RecalculateRayDirections();
-	}
-
-	return moved;
+	RecalculateView();
 }
 
 void Camera::OnResize(uint32_t width, uint32_t height)
 {
-	if (width == m_ViewportWidth && height == m_ViewportHeight)
+	if (width == 0 || height == 0 || (width == m_ViewportWidth && height == m_ViewportHeight))
 		return;
 
 	m_ViewportWidth = width;
 	m_ViewportHeight = height;
 
 	RecalculateProjection();
-	RecalculateRayDirections();
+	RecalculateRaySteps();
 }
 
-float Camera::GetRotationSpeed()
+void Camera::Move(const glm::vec3& offset)
 {
-	return 0.3f;
+	m_Position += m_RightDirection * offset.x + s_UpDirection * offset.y + m_ForwardDirection * offset.z;
+	RecalculateView();
+}
+
+void Camera::Rotate(float yawDelta, float pitchDelta)
+{
+	// Looking straight up or down would make the right direction undefined
+	const float maxPitch = glm::radians(89.0f);
+
+	m_Yaw += yawDelta;
+	m_Pitch = glm::clamp(m_Pitch + pitchDelta, -maxPitch, maxPitch);
+
+	RecalculateView();
+	RecalculateRaySteps();
 }
 
 void Camera::RecalculateProjection()
@@ -116,24 +48,28 @@ void Camera::RecalculateProjection()
 
 void Camera::RecalculateView()
 {
-	m_View = glm::lookAt(m_Position, m_Position + m_ForwardDirection, glm::vec3(0, 1, 0));
+	m_ForwardDirection = glm::vec3(
+		glm::sin(m_Yaw) * glm::cos(m_Pitch),
+		glm::sin(m_Pitch),
+		-glm::cos(m_Yaw) * glm::cos(m_Pitch));
+	m_RightDirection = glm::normalize(glm::cross(m_ForwardDirection, s_UpDirection));
+
+	m_View = glm::lookAt(m_Position, m_Position + m_ForwardDirection, s_UpDirection);
 	m_InverseView = glm::inverse(m_View);
 }
 
-void Camera::RecalculateRayDirections()
+void Camera::RecalculateRaySteps()
 {
-	m_RayDirections.resize(m_ViewportWidth * m_ViewportHeight);
+	if (m_ViewportWidth == 0 || m_ViewportHeight == 0)
+		return;
 
-	for (uint32_t y = 0; y < m_ViewportHeight; y++)
-	{
-		for (uint32_t x = 0; x < m_ViewportWidth; x++)
-		{
-			glm::vec2 coord = { (float)x / (float)m_ViewportWidth, (float)y / (float)m_ViewportHeight };
-			coord = coord * 2.0f - 1.0f; // -1 -> 1
+	// Image plane at distance 1 in front of the camera; pixels are square
+	const float pixelSize = 2.0f * glm::tan(glm::radians(m_VerticalFOV) * 0.5f) / (float)m_ViewportHeight;
+	const glm::vec3 cameraUp = glm::cross(m_RightDirection, m_ForwardDirection);
 
-			glm::vec4 target = m_InverseProjection * glm::vec4(coord.x, coord.y, 1, 1);
-			glm::vec3 rayDirection = glm::vec3(m_InverseView * glm::vec4(glm::normalize(glm::vec3(target) / target.w), 0)); // World space
-			m_RayDirections[x + y * m_ViewportWidth] = rayDirection;
-		}
-	}
+	m_RayStepX = m_RightDirection * pixelSize;
+	m_RayStepY = cameraUp * pixelSize;
+	m_RayCorner = m_ForwardDirection
+		- m_RayStepX * ((float)m_ViewportWidth * 0.5f)
+		- m_RayStepY * ((float)m_ViewportHeight * 0.5f);
 }

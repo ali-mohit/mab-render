@@ -9,5 +9,8 @@ bin-int/
 *.vcxproj.filters
 *.sln
 
+# ImGui window layout, rewritten on every run
+imgui.ini
+
 # Exclude
 !vendor/bin

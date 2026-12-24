@@ -75,6 +75,21 @@ static VKAPI_ATTR VkBool32 VKAPI_CALL debug_report(VkDebugReportFlagsEXT flags, 
 }
 #endif // IMGUI_VULKAN_DEBUG_REPORT
 
+#ifdef IMGUI_VULKAN_DEBUG_REPORT
+static bool IsValidationLayerAvailable()
+{
+	uint32_t count = 0;
+	vkEnumerateInstanceLayerProperties(&count, NULL);
+	std::vector<VkLayerProperties> layers(count);
+	vkEnumerateInstanceLayerProperties(&count, layers.data());
+
+	for (const VkLayerProperties& layer : layers)
+		if (strcmp(layer.layerName, "VK_LAYER_KHRONOS_validation") == 0)
+			return true;
+	return false;
+}
+#endif // IMGUI_VULKAN_DEBUG_REPORT
+
 static void SetupVulkan(const char** extensions, uint32_t extensions_count)
 {
 	VkResult err;
@@ -88,8 +103,13 @@ static void SetupVulkan(const char** extensions, uint32_t extensions_count)
 #ifdef IMGUI_VULKAN_DEBUG_REPORT
 		// Enabling validation layers
 		const char* layers[] = { "VK_LAYER_KHRONOS_validation" };
-		create_info.enabledLayerCount = 1;
-		create_info.ppEnabledLayerNames = layers;
+		if (IsValidationLayerAvailable())
+		{
+			create_info.enabledLayerCount = 1;
+			create_info.ppEnabledLayerNames = layers;
+		}
+		else
+			fprintf(stderr, "Vulkan validation layer not found, continuing without it. It is part of the Vulkan SDK.\n");
 
 		// Enable debug report extension (we need additional storage, so we duplicate the user array to add our new extension to it)
 		const char** extensions_ext = (const char**)malloc(sizeof(const char*) * (extensions_count + 1));
@@ -583,6 +603,14 @@ namespace Walnut {
 					ImGui_ImplVulkanH_CreateOrResizeWindow(g_Instance, g_PhysicalDevice, g_Device, &g_MainWindowData, g_QueueFamily, g_Allocator, width, height, g_MinImageCount);
 					g_MainWindowData.FrameIndex = 0;
 
+					// The device is idle here and the number of images may have changed
+					for (auto& queue : s_ResourceFreeQueue)
+						for (auto& func : queue)
+							func();
+					s_ResourceFreeQueue.clear();
+					s_ResourceFreeQueue.resize(g_MainWindowData.ImageCount);
+					s_CurrentFrameIndex = 0;
+
 					// Clear allocated command buffers from here since entire pool is destroyed
 					s_AllocatedCommandBuffers.clear();
 					s_AllocatedCommandBuffers.resize(g_MainWindowData.ImageCount);
@@ -706,6 +734,11 @@ namespace Walnut {
 	VkDevice Application::GetDevice()
 	{
 		return g_Device;
+	}
+
+	VkDescriptorPool Application::GetDescriptorPool()
+	{
+		return g_DescriptorPool;
 	}
 
 	VkCommandBuffer Application::GetCommandBuffer(bool begin)

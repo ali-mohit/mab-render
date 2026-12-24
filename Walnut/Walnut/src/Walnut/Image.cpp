@@ -161,9 +161,13 @@ namespace Walnut {
 	void Image::Release()
 	{
 		Application::SubmitResourceFree([sampler = m_Sampler, imageView = m_ImageView, image = m_Image,
-			memory = m_Memory, stagingBuffer = m_StagingBuffer, stagingBufferMemory = m_StagingBufferMemory]()
+			memory = m_Memory, descriptorSet = m_DescriptorSet, stagingBuffer = m_StagingBuffer, stagingBufferMemory = m_StagingBufferMemory]()
 		{
 			VkDevice device = Application::GetDevice();
+
+			// Allocated by ImGui_ImplVulkan_AddTexture, which leaves freeing it to us
+			if (descriptorSet)
+				vkFreeDescriptorSets(device, Application::GetDescriptorPool(), 1, &descriptorSet);
 
 			vkDestroySampler(device, sampler, nullptr);
 			vkDestroyImageView(device, imageView, nullptr);
@@ -177,6 +181,7 @@ namespace Walnut {
 		m_ImageView = nullptr;
 		m_Image = nullptr;
 		m_Memory = nullptr;
+		m_DescriptorSet = nullptr;
 		m_StagingBuffer = nullptr;
 		m_StagingBufferMemory = nullptr;
 	}
